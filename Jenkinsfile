@@ -1,32 +1,16 @@
-// GitHub push -> webhook -> Jenkins -> SSH/rsync -> Apache servers (/var/www/html).
-// Uses the SSH Agent plugin + the 'webservers-ssh-key' credential. Put at repo ROOT.
-
 pipeline {
     agent any
 
-    options {
-        timestamps()
-        disableConcurrentBuilds()
-    }
-
     environment {
-        // ---- EDIT THESE ----
-        SERVERS = 'ubuntu@172.31.4.88 ubuntu@172.31.91.224'  // your two web servers
-        DOCROOT = '/var/www/html'                             // Apache default doc root
-        APP_SRC = './'                                        // repo root; 'dist/' if you build
-        // --------------------
+        SERVERS = 'ubuntu@100.31.87.52 ubuntu@3.80.62.251'
+        DOCROOT = '/var/www/html'
+        APP_SRC = './'
     }
 
     stages {
-
         stage('Checkout') {
-            steps { checkout scm }
-        }
-
-        stage('Build & Test') {
             steps {
-                // Put real build/test commands here if any, e.g. sh 'npm ci && npm run build'
-                sh 'echo "No build step — deploying repo as-is."'
+                checkout scm
             }
         }
 
@@ -34,17 +18,15 @@ pipeline {
             steps {
                 sshagent(credentials: ['webservers-ssh-key']) {
                     sh '''
-                        set -eu
-                        SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
-                        for HOST in ${SERVERS}; do
-                            echo "=== Deploying to ${HOST}:${DOCROOT} ==="
-                            # --rsync-path="sudo rsync" lets rsync write to /var/www/html on the server.
-                            rsync -az --delete -e "ssh ${SSH_OPTS}" --rsync-path="sudo rsync" \
-                                --exclude '.git' --exclude 'Jenkinsfile' \
-                                "${APP_SRC}" "${HOST}:${DOCROOT}/"
-                            ssh ${SSH_OPTS} "${HOST}" "sudo systemctl reload apache2"
-                            echo "=== ${HOST} updated ==="
-                        done
+                    for SERVER in $SERVERS; do
+                        rsync -avz --delete \
+                        --rsync-path="sudo rsync" \
+                        -e "ssh -o StrictHostKeyChecking=no" \
+                        $APP_SRC $SERVER:$DOCROOT/
+
+                        ssh -o StrictHostKeyChecking=no $SERVER \
+                        "sudo systemctl reload apache2 || sudo systemctl restart apache2"
+                    done
                     '''
                 }
             }
