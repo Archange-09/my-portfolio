@@ -2,9 +2,8 @@ pipeline {
     agent any
 
     environment {
-        SERVERS = 'ubuntu@100.31.87.52 ubuntu@3.80.62.251'
-        DOCROOT = '/var/www/html'
-        APP_SRC = './'
+        AZ_ACCOUNT = 'seanstorage1act'
+        AZ_SHARE = 'sean-cfs'
     }
 
     stages {
@@ -14,19 +13,22 @@ pipeline {
             }
         }
 
-        stage('Deploy') {
+        stage('Deploy Content') {
             steps {
-                sshagent(credentials: ['webservers-ssh-key']) {
+                withCredentials([
+                    string(
+                        credentialsId: 'azure-storage-key',
+                        variable: 'AZ_KEY'
+                    )
+                ]) {
                     sh '''
-                    for SERVER in $SERVERS; do
-                        rsync -avz --delete \
-                        --rsync-path="sudo rsync" \
-                        -e "ssh -o StrictHostKeyChecking=no" \
-                        $APP_SRC $SERVER:$DOCROOT/
-
-                        ssh -o StrictHostKeyChecking=no $SERVER \
-                        "sudo systemctl reload apache2 || sudo systemctl restart apache2"
-                    done
+                    az storage file upload-batch \
+                      --account-name "$AZ_ACCOUNT" \
+                      --account-key "$AZ_KEY" \
+                      --destination "$AZ_SHARE" \
+                      --source . \
+                      --pattern "*.html" \
+                      --no-progress
                     '''
                 }
             }
